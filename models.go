@@ -64,6 +64,53 @@ type AdminFile struct {
 	UploadedAt time.Time
 }
 
+type Bookmark struct {
+	ID         int64
+	UserID     int64
+	LogFileID  int64
+	LineNumber int
+	LineText   string
+	Note       string
+	Filename   string
+	CreatedAt  string
+}
+
+func createBookmarksTable(db *sql.DB) error {
+	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS bookmarks (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id     INTEGER NOT NULL,
+		log_file_id INTEGER NOT NULL,
+		line_number INTEGER NOT NULL,
+		line_text   TEXT    NOT NULL,
+		note        TEXT    DEFAULT '',
+		created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+		FOREIGN KEY (log_file_id) REFERENCES log_files(id) ON DELETE CASCADE
+	)`)
+	return err
+}
+
+func getBookmarksByUser(db *sql.DB, userID int64) ([]Bookmark, error) {
+	rows, err := db.Query(`
+		SELECT b.id, b.user_id, b.log_file_id, b.line_number, b.line_text, b.note, b.created_at,
+		       lf.filename
+		FROM bookmarks b
+		JOIN log_files lf ON b.log_file_id = lf.id
+		WHERE b.user_id = ?
+		ORDER BY b.created_at DESC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Bookmark
+	for rows.Next() {
+		var bm Bookmark
+		rows.Scan(&bm.ID, &bm.UserID, &bm.LogFileID, &bm.LineNumber, &bm.LineText,
+			&bm.Note, &bm.CreatedAt, &bm.Filename)
+		out = append(out, bm)
+	}
+	return out, nil
+}
+
 func initDB(db *sql.DB) error {
 	schema := `
 CREATE TABLE IF NOT EXISTS users (

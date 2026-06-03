@@ -1,0 +1,16 @@
+version: "3.9"
+
+services:
+  logseek:
+    build: .
+    ports:
+      - "3004:3004"
+    volumes:
+      - logseek_data:/data
+    environment:
+      DATABASE_PATH: /data/logseek.db
+      UPLOAD_DIR: /data/uploads
+    restart: unless-stopped
+
+volumes:
+  logseek_data:

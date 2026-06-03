@@ -1,0 +1,71 @@
+{{template "layout" .}}
+
+{{define "title"}}{{.LogFile.Filename}} — Logseek{{end}}
+
+{{define "content"}}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb mb-1">
+                <li class="breadcrumb-item"><a href="/logs">Log Files</a></li>
+                <li class="breadcrumb-item active">{{.LogFile.Filename}}</li>
+            </ol>
+        </nav>
+        <h5 class="fw-bold mb-0">
+            <i class="bi bi-file-text me-2"></i>{{.LogFile.Filename}}
+            <span class="badge bg-secondary ms-1 fw-normal" style="font-size:.7rem;">{{formatSize .LogFile.Size}}</span>
+            <span class="badge bg-info text-dark ms-1 fw-normal" style="font-size:.7rem;">{{.LogFile.LineCount}} lines</span>
+        </h5>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="/logs/search?log_id={{.LogFile.ID}}" class="btn btn-sm btn-primary">
+            <i class="bi bi-search me-1"></i>Search
+        </a>
+        <a href="/logs/download?id={{.LogFile.ID}}" class="btn btn-sm btn-outline-success">
+            <i class="bi bi-download me-1"></i>Download
+        </a>
+        <a href="/logs" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i>Back
+        </a>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header bg-dark d-flex justify-content-between align-items-center py-2">
+        <span class="text-light small font-monospace">{{.LogFile.Filename}}</span>
+        <span class="text-muted small">Lines {{.StartLine}}–{{add .StartLine (len .Lines) | sub 1 0}} of {{.LogFile.LineCount}}</span>
+    </div>
+    <div class="card-body p-0">
+        {{if .Lines}}
+        <pre class="log-content mb-0 rounded-0">{{range $i, $line := .Lines}}<span class="text-muted" style="user-select:none;display:inline-block;width:4em;text-align:right;padding-right:.75em;border-right:1px solid #333;margin-right:.5em;">{{add $.StartLine $i}}</span>{{$line}}
+{{end}}</pre>
+        {{else}}
+        <div class="text-center py-4 text-muted">
+            <i class="bi bi-file-earmark me-2"></i>Empty file
+        </div>
+        {{end}}
+    </div>
+</div>
+
+{{if gt .TotalPages 1}}
+<nav>
+    <ul class="pagination pagination-sm justify-content-center">
+        <li class="page-item {{if eq .Page 1}}disabled{{end}}">
+            <a class="page-link" href="?id={{.LogFile.ID}}&page={{sub .Page 1}}">
+                <i class="bi bi-chevron-left"></i>
+            </a>
+        </li>
+        {{range seq 1 .TotalPages}}
+        <li class="page-item {{if eq . $.Page}}active{{end}}">
+            <a class="page-link" href="?id={{$.LogFile.ID}}&page={{.}}">{{.}}</a>
+        </li>
+        {{end}}
+        <li class="page-item {{if eq .Page .TotalPages}}disabled{{end}}">
+            <a class="page-link" href="?id={{.LogFile.ID}}&page={{add .Page 1}}">
+                <i class="bi bi-chevron-right"></i>
+            </a>
+        </li>
+    </ul>
+</nav>
+{{end}}
+{{end}}

@@ -1,0 +1,11 @@
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+uploads/
+/logseek
+*.exe
+*.test
+*.prof
+.env
+.DS_Store

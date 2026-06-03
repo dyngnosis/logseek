@@ -1,0 +1,118 @@
+{{template "layout" .}}
+
+{{define "title"}}Admin Panel — Logseek{{end}}
+
+{{define "content"}}
+<h4 class="fw-bold mb-4"><i class="bi bi-shield-lock me-2"></i>Admin Panel</h4>
+
+<div class="row g-3 mb-4">
+    <div class="col-sm-4">
+        <div class="card stat-card blue">
+            <div class="card-body">
+                <div class="text-muted small mb-1">Total Users</div>
+                <div class="fs-3 fw-bold">{{.TotalUsers}}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-4">
+        <div class="card stat-card green">
+            <div class="card-body">
+                <div class="text-muted small mb-1">Total Files</div>
+                <div class="fs-3 fw-bold">{{.TotalFiles}}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-4">
+        <div class="card stat-card orange">
+            <div class="card-body">
+                <div class="text-muted small mb-1">Disk Usage</div>
+                <div class="fs-3 fw-bold">{{formatSize .TotalDisk}}</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Users table -->
+<div class="card mb-4">
+    <div class="card-header bg-white fw-semibold">
+        <i class="bi bi-people me-2"></i>Users ({{.TotalUsers}})
+    </div>
+    <div class="card-body p-0">
+        {{if .AdminUsers}}
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>ID</th>
+                    <th>Username</th>
+                    <th>Role</th>
+                    <th>Files</th>
+                    <th>Joined</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{range .AdminUsers}}
+                <tr>
+                    <td class="text-muted small">{{.ID}}</td>
+                    <td>
+                        <i class="bi bi-person-circle me-1 text-muted"></i>
+                        {{.Username}}
+                    </td>
+                    <td>
+                        {{if eq .Role "admin"}}
+                        <span class="badge bg-danger">admin</span>
+                        {{else}}
+                        <span class="badge bg-secondary">user</span>
+                        {{end}}
+                    </td>
+                    <td>{{.FileCount}}</td>
+                    <td class="text-muted small">{{.CreatedAt.Format "Jan 2, 2006"}}</td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+        {{else}}
+        <div class="text-center py-3 text-muted small">No users found.</div>
+        {{end}}
+    </div>
+</div>
+
+<!-- Files table -->
+<div class="card">
+    <div class="card-header bg-white fw-semibold">
+        <i class="bi bi-files me-2"></i>All Log Files ({{.TotalFiles}})
+    </div>
+    <div class="card-body p-0">
+        {{if .AdminFiles}}
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>ID</th>
+                    <th>Filename</th>
+                    <th>Owner</th>
+                    <th>Size</th>
+                    <th>Uploaded</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{range .AdminFiles}}
+                <tr>
+                    <td class="text-muted small">{{.ID}}</td>
+                    <td>
+                        <i class="bi bi-file-text me-1 text-primary"></i>
+                        {{.Filename}}
+                    </td>
+                    <td>
+                        <span class="badge bg-light text-dark border">{{.Username}}</span>
+                    </td>
+                    <td>{{formatSize .Size}}</td>
+                    <td class="text-muted small">{{.UploadedAt.Format "Jan 2, 2006 15:04"}}</td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+        {{else}}
+        <div class="text-center py-3 text-muted small">No files found.</div>
+        {{end}}
+    </div>
+</div>
+{{end}}

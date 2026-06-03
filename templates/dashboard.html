@@ -1,0 +1,124 @@
+{{template "layout" .}}
+
+{{define "title"}}Dashboard — Logseek{{end}}
+
+{{define "content"}}
+<h4 class="fw-bold mb-4"><i class="bi bi-speedometer2 me-2"></i>Dashboard</h4>
+
+<div class="row g-3 mb-4">
+    <div class="col-sm-4">
+        <div class="card stat-card blue h-100">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <div class="text-muted small mb-1">Log Files</div>
+                        <div class="fs-3 fw-bold">{{.FileCount}}</div>
+                    </div>
+                    <i class="bi bi-file-earmark-text fs-1 text-primary opacity-25"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-4">
+        <div class="card stat-card green h-100">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <div class="text-muted small mb-1">Total Size</div>
+                        <div class="fs-3 fw-bold">{{formatSize .TotalSize}}</div>
+                    </div>
+                    <i class="bi bi-hdd fs-1 text-success opacity-25"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-4">
+        <div class="card stat-card orange h-100">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <div class="text-muted small mb-1">Recent Searches</div>
+                        <div class="fs-3 fw-bold">{{len .History}}</div>
+                    </div>
+                    <i class="bi bi-search fs-1 text-warning opacity-25"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center bg-white">
+                <span class="fw-semibold"><i class="bi bi-folder2-open me-2"></i>Recent Log Files</span>
+                <a href="/logs" class="btn btn-sm btn-outline-primary">View All</a>
+            </div>
+            <div class="card-body p-0">
+                {{if .RecentFiles}}
+                <table class="table table-hover mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Filename</th>
+                            <th>Size</th>
+                            <th>Uploaded</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{range .RecentFiles}}
+                        <tr>
+                            <td class="text-truncate" style="max-width:200px;">
+                                <i class="bi bi-file-text me-1 text-muted"></i>{{.Filename}}
+                            </td>
+                            <td>{{formatSize .Size}}</td>
+                            <td class="text-muted small">{{.UploadedAt.Format "Jan 2, 15:04"}}</td>
+                            <td>
+                                <a href="/logs/view?id={{.ID}}" class="btn btn-xs btn-sm btn-outline-secondary py-0 px-2">
+                                    <i class="bi bi-eye"></i>
+                                </a>
+                            </td>
+                        </tr>
+                        {{end}}
+                    </tbody>
+                </table>
+                {{else}}
+                <div class="text-center py-4 text-muted">
+                    <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+                    No log files yet. <a href="/logs">Upload one!</a>
+                </div>
+                {{end}}
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header bg-white">
+                <span class="fw-semibold"><i class="bi bi-clock-history me-2"></i>Recent Searches</span>
+            </div>
+            <div class="card-body p-0">
+                {{if .History}}
+                <ul class="list-group list-group-flush">
+                    {{range .History}}
+                    <li class="list-group-item px-3 py-2">
+                        <div class="d-flex justify-content-between">
+                            <code class="small text-danger">{{.Pattern}}</code>
+                            <span class="badge bg-secondary">{{.ResultCount}} hits</span>
+                        </div>
+                        <div class="text-muted" style="font-size:.75rem;">
+                            in {{.LogFilename}} &mdash; {{.SearchedAt.Format "Jan 2, 15:04"}}
+                        </div>
+                    </li>
+                    {{end}}
+                </ul>
+                {{else}}
+                <div class="text-center py-4 text-muted">
+                    <i class="bi bi-search fs-2 d-block mb-2"></i>
+                    No searches yet.
+                </div>
+                {{end}}
+            </div>
+        </div>
+    </div>
+</div>
+{{end}}

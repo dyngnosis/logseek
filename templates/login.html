@@ -1,0 +1,38 @@
+{{template "layout" .}}
+
+{{define "title"}}Login — Logseek{{end}}
+
+{{define "content"}}
+<div class="card shadow-sm" style="width:100%;max-width:400px;">
+    <div class="card-body p-4">
+        <div class="text-center mb-4">
+            <i class="bi bi-journal-text display-4 text-primary"></i>
+            <h3 class="mt-2 fw-bold">Logseek</h3>
+            <p class="text-muted small">Log File Search &amp; Analysis</p>
+        </div>
+        {{if .Error}}
+        <div class="alert alert-danger py-2 small">{{.Error}}</div>
+        {{end}}
+        {{if .Success}}
+        <div class="alert alert-success py-2 small">{{.Success}}</div>
+        {{end}}
+        <form method="post" action="/login">
+            <div class="mb-3">
+                <label class="form-label">Username</label>
+                <input type="text" name="username" class="form-control" autofocus required>
+            </div>
+            <div class="mb-4">
+                <label class="form-label">Password</label>
+                <input type="password" name="password" class="form-control" required>
+            </div>
+            <button type="submit" class="btn btn-primary w-100">
+                <i class="bi bi-box-arrow-in-right me-1"></i>Sign In
+            </button>
+        </form>
+        <hr>
+        <p class="text-center small text-muted mb-0">
+            No account? <a href="/register">Register here</a>
+        </p>
+    </div>
+</div>
+{{end}}

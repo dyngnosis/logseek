@@ -518,6 +518,85 @@ func (h *Handler) Admin(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// BookmarksPage lists all bookmarks for the current user
+func (h *Handler) BookmarksPage(w http.ResponseWriter, r *http.Request) {
+	user := h.currentUser(r)
+	if user == nil {
+		http.Redirect(w, r, "/login", 302)
+		return
+	}
+	bms, err := getBookmarksByUser(h.app.db, int64(user.ID))
+	if err != nil {
+		http.Error(w, "Database error", 500)
+		return
+	}
+	// Build template data. Notes may contain basic inline markup added by the user
+	// (bold, italic) so we pass them as HTML to avoid double-escaping the formatting.
+	type bmView struct {
+		ID         int64
+		LogFileID  int64
+		LineNumber int
+		LineText   string
+		Note       template.HTML
+		Filename   string
+		CreatedAt  string
+	}
+	var views []bmView
+	for _, bm := range bms {
+		views = append(views, bmView{
+			ID:         bm.ID,
+			LogFileID:  bm.LogFileID,
+			LineNumber: bm.LineNumber,
+			LineText:   bm.LineText,
+			Note:       template.HTML(bm.Note),
+			Filename:   bm.Filename,
+			CreatedAt:  bm.CreatedAt,
+		})
+	}
+	h.render(w, "bookmarks.html", map[string]interface{}{
+		"User":      user,
+		"Bookmarks": views,
+	})
+}
+
+// BookmarkCreate stores a new bookmark for a log line
+func (h *Handler) BookmarkCreate(w http.ResponseWriter, r *http.Request) {
+	user := h.currentUser(r)
+	if user == nil {
+		http.Error(w, "Unauthorized", 401)
+		return
+	}
+	r.ParseForm()
+	logFileID, _ := strconv.ParseInt(r.FormValue("log_file_id"), 10, 64)
+	lineNum, _ := strconv.Atoi(r.FormValue("line_number"))
+	lineText := r.FormValue("line_text")
+	note := r.FormValue("note")
+
+	_, err := h.app.db.Exec(
+		`INSERT INTO bookmarks (user_id, log_file_id, line_number, line_text, note) VALUES (?,?,?,?,?)`,
+		user.ID, logFileID, lineNum, lineText, note,
+	)
+	if err != nil {
+		http.Error(w, "Database error", 500)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write([]byte(`{"ok":true}`))
+}
+
+// BookmarkDelete removes a bookmark owned by the current user
+func (h *Handler) BookmarkDelete(w http.ResponseWriter, r *http.Request) {
+	user := h.currentUser(r)
+	if user == nil {
+		http.Error(w, "Unauthorized", 401)
+		return
+	}
+	idStr := strings.TrimPrefix(r.URL.Path, "/bookmarks/delete/")
+	id, _ := strconv.ParseInt(idStr, 10, 64)
+	h.app.db.Exec(`DELETE FROM bookmarks WHERE id = ? AND user_id = ?`, id, user.ID)
+	http.Redirect(w, r, "/bookmarks", 302)
+}
+
 // formatSize is used as a template helper (also defined here for use in template funcmap)
 func formatSize(size int64) string {
 	if size < 1024 {

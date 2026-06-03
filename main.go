@@ -45,6 +45,10 @@ func main() {
 		log.Fatalf("failed to init db: %v", err)
 	}
 
+	if err := createBookmarksTable(db); err != nil {
+		log.Fatalf("failed to create bookmarks table: %v", err)
+	}
+
 	if err := seedAdmin(db); err != nil {
 		log.Fatalf("failed to seed admin: %v", err)
 	}
@@ -113,6 +117,9 @@ func main() {
 	mux.HandleFunc("/logs/download", h.DownloadLog)
 	mux.HandleFunc("/logs/delete", h.DeleteLog)
 	mux.HandleFunc("/admin", h.Admin)
+	mux.HandleFunc("/bookmarks", h.BookmarksPage)
+	mux.HandleFunc("/bookmarks/create", h.BookmarkCreate)
+	mux.HandleFunc("/bookmarks/delete/", h.BookmarkDelete)
 
 	port := os.Getenv("PORT")
 	if port == "" {

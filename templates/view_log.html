@@ -37,8 +37,9 @@
     </div>
     <div class="card-body p-0">
         {{if .Lines}}
-        <pre class="log-content mb-0 rounded-0">{{range $i, $line := .Lines}}<span class="text-muted" style="user-select:none;display:inline-block;width:4em;text-align:right;padding-right:.75em;border-right:1px solid #333;margin-right:.5em;">{{add $.StartLine $i}}</span>{{$line}}
-{{end}}</pre>
+        <div class="log-content mb-0 rounded-0" style="background:#1e1e2e;color:#cdd6f4;border-radius:8px;font-size:0.82rem;padding:1rem;max-height:600px;overflow-y:auto;">
+        {{range $i, $line := .Lines}}<div class="log-line d-flex align-items-start" style="line-height:1.5;"><span class="text-muted" style="user-select:none;display:inline-block;min-width:4em;text-align:right;padding-right:.75em;border-right:1px solid #333;margin-right:.5em;flex-shrink:0;">{{add $.StartLine $i}}</span><span class="font-monospace flex-grow-1" style="white-space:pre-wrap;word-break:break-all;">{{$line}}</span><button type="button" class="btn-bookmark ms-2 flex-shrink-0" title="Bookmark this line" onclick="openBookmarkForm({{add $.StartLine $i}}, this)" style="background:none;border:none;color:#555;cursor:pointer;padding:0 4px;font-size:.85rem;line-height:1.5;"><i class="bi bi-bookmark"></i></button></div>
+{{end}}</div>
         {{else}}
         <div class="text-center py-4 text-muted">
             <i class="bi bi-file-earmark me-2"></i>Empty file
@@ -46,6 +47,79 @@
         {{end}}
     </div>
 </div>
+
+<!-- Floating bookmark note form -->
+<div id="bookmark-modal" style="display:none;position:fixed;bottom:2rem;right:2rem;z-index:1050;width:320px;">
+  <div class="card shadow-lg border-primary">
+    <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center py-2">
+      <span><i class="bi bi-bookmark-plus me-1"></i> Bookmark line <span id="bm-line-num"></span></span>
+      <button type="button" onclick="closeBookmarkForm()" class="btn-close btn-close-white" style="font-size:.75rem;"></button>
+    </div>
+    <div class="card-body p-3">
+      <form id="bookmark-form">
+        <input type="hidden" id="bm-log-file-id" name="log_file_id" value="{{.LogFile.ID}}">
+        <input type="hidden" id="bm-line-number" name="line_number">
+        <input type="hidden" id="bm-line-text" name="line_text">
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Line content</label>
+          <div id="bm-line-preview" class="p-2 rounded font-monospace text-truncate"
+               style="background:#1e1e2e;color:#cdd6f4;font-size:.75rem;max-height:60px;overflow:hidden;"></div>
+        </div>
+        <div class="mb-3">
+          <label for="bm-note-input" class="form-label small fw-semibold">Note <span class="text-muted fw-normal">(optional)</span></label>
+          <input type="text" id="bm-note-input" name="note" class="form-control form-control-sm"
+                 placeholder="Add a note about this line…" maxlength="500">
+        </div>
+        <div class="d-flex gap-2">
+          <button type="submit" class="btn btn-sm btn-primary flex-grow-1">
+            <i class="bi bi-bookmark-check me-1"></i>Save bookmark
+          </button>
+          <button type="button" onclick="closeBookmarkForm()" class="btn btn-sm btn-outline-secondary">Cancel</button>
+        </div>
+        <div id="bm-success" class="alert alert-success py-1 px-2 mt-2 small" style="display:none;">
+          <i class="bi bi-check-circle me-1"></i>Bookmarked! <a href="/bookmarks" class="alert-link">View all</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+var currentLineText = '';
+
+function openBookmarkForm(lineNum, btn) {
+  var lineEl = btn.closest('.log-line').querySelector('.font-monospace');
+  currentLineText = lineEl ? lineEl.textContent : '';
+  document.getElementById('bm-line-num').textContent = lineNum;
+  document.getElementById('bm-line-number').value = lineNum;
+  document.getElementById('bm-line-text').value = currentLineText;
+  document.getElementById('bm-line-preview').textContent = currentLineText;
+  document.getElementById('bm-note-input').value = '';
+  document.getElementById('bm-success').style.display = 'none';
+  document.getElementById('bookmark-modal').style.display = 'block';
+  document.getElementById('bm-note-input').focus();
+}
+
+function closeBookmarkForm() {
+  document.getElementById('bookmark-modal').style.display = 'none';
+}
+
+document.getElementById('bookmark-form').addEventListener('submit', function(e) {
+  e.preventDefault();
+  var fd = new FormData(this);
+  fetch('/bookmarks/create', { method: 'POST', body: fd })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      if (data.ok) {
+        document.getElementById('bm-success').style.display = 'block';
+        setTimeout(closeBookmarkForm, 2000);
+      }
+    })
+    .catch(function() {
+      alert('Failed to save bookmark. Please try again.');
+    });
+});
+</script>
 
 {{if gt .TotalPages 1}}
 <nav>

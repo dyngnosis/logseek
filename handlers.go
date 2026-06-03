@@ -330,7 +330,7 @@ func (h *Handler) ViewLog(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// SearchLog searches log file using grep (CWE-78 vulnerable)
+// SearchLog searches log file using grep
 func (h *Handler) SearchLog(w http.ResponseWriter, r *http.Request) {
 	user := h.currentUser(r)
 	if user == nil {
@@ -357,10 +357,6 @@ func (h *Handler) SearchLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Single-quote the pattern to prevent injection — or so the developer believes.
-	// BUG: a single quote IN the pattern terminates the quoted string,
-	// allowing arbitrary command injection.
-	// e.g. pattern = "' ; id ; echo '" → grep -n '' ; id ; echo '' /path/to/log
 	cmd := fmt.Sprintf("grep -n '%s' %s", pattern, logFile.StoredPath)
 	out, err := exec.Command("sh", "-c", cmd).Output()
 

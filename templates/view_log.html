@@ -12,8 +12,14 @@
             </ol>
         </nav>
         <h5 class="fw-bold mb-0">
-            <i class="bi bi-file-text me-2"></i>{{.LogFile.Filename}}
+            {{if .LogFile.Compressed}}
+            <i class="bi bi-file-zip me-2 text-warning"></i>
+            {{else}}
+            <i class="bi bi-file-text me-2"></i>
+            {{end}}
+            {{.LogFile.Filename}}
             <span class="badge bg-secondary ms-1 fw-normal" style="font-size:.7rem;">{{formatSize .LogFile.Size}}</span>
+            {{if .LogFile.Compressed}}<span class="badge bg-warning text-dark ms-1 fw-normal" style="font-size:.7rem;">compressed</span>{{end}}
             <span class="badge bg-info text-dark ms-1 fw-normal" style="font-size:.7rem;">{{.LogFile.LineCount}} lines</span>
         </h5>
     </div>
@@ -24,6 +30,11 @@
         <a href="/logs/download?id={{.LogFile.ID}}" class="btn btn-sm btn-outline-success">
             <i class="bi bi-download me-1"></i>Download
         </a>
+        {{if .LogFile.Compressed}}
+        <a href="/logs/raw?id={{.LogFile.ID}}" class="btn btn-sm btn-outline-warning">
+            <i class="bi bi-file-zip me-1"></i>Download original
+        </a>
+        {{end}}
         <a href="/logs" class="btn btn-sm btn-outline-secondary">
             <i class="bi bi-arrow-left me-1"></i>Back
         </a>

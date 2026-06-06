@@ -111,6 +111,7 @@ func main() {
 	mux.HandleFunc("/logs/view", h.ViewLog)
 	mux.HandleFunc("/logs/search", h.SearchLog)
 	mux.HandleFunc("/logs/download", h.DownloadLog)
+	mux.HandleFunc("/logs/raw", h.RawLog)
 	mux.HandleFunc("/logs/delete", h.DeleteLog)
 	mux.HandleFunc("/admin", h.Admin)
 

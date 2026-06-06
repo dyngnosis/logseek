@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 	"golang.org/x/crypto/bcrypt"
@@ -23,19 +24,13 @@ type App struct {
 }
 
 func main() {
-	dbPath := os.Getenv("DATABASE_PATH")
-	if dbPath == "" {
-		dbPath = "./logseek.db"
-	}
-	uploadDir := os.Getenv("UPLOAD_DIR")
-	if uploadDir == "" {
-		uploadDir = "./uploads"
-	}
-	if err := os.MkdirAll(uploadDir, 0755); err != nil {
+	cfg := loadConfig()
+
+	if err := os.MkdirAll(cfg.UploadDir, 0755); err != nil {
 		log.Fatalf("failed to create upload dir: %v", err)
 	}
 
-	db, err := sql.Open("sqlite3", dbPath)
+	db, err := sql.Open("sqlite3", cfg.DatabasePath)
 	if err != nil {
 		log.Fatalf("failed to open db: %v", err)
 	}
@@ -95,10 +90,30 @@ func main() {
 	app := &App{
 		db:        db,
 		templates: tmpl,
-		uploadDir: uploadDir,
+		uploadDir: cfg.UploadDir,
 	}
 
-	h := NewHandler(app)
+	h := NewHandler(app, cfg)
+
+	// Daily retention sweep — runs at midnight each day when policy is enabled.
+	go func() {
+		for {
+			now := time.Now()
+			next := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
+			time.Sleep(time.Until(next))
+
+			policy, err := getRetentionPolicy(db)
+			if err != nil || !policy.Enabled {
+				continue
+			}
+			n, err := runRetentionSweep(db, cfg.UploadDir, policy.RetainDays)
+			if err != nil {
+				log.Printf("retention sweep error: %v", err)
+			} else {
+				log.Printf("retention sweep: deleted %d log file(s) older than %d days", n, policy.RetainDays)
+			}
+		}
+	}()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", h.Index)
@@ -113,12 +128,10 @@ func main() {
 	mux.HandleFunc("/logs/download", h.DownloadLog)
 	mux.HandleFunc("/logs/delete", h.DeleteLog)
 	mux.HandleFunc("/admin", h.Admin)
+	mux.HandleFunc("/admin/retention", h.retentionRouter)
+	mux.HandleFunc("/admin/retention/run", h.RunRetentionSweep)
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "3004"
-	}
-	addr := ":" + port
+	addr := ":" + cfg.Port
 	log.Printf("Logseek listening on %s", addr)
 	log.Fatal(http.ListenAndServe(addr, mux))
 }

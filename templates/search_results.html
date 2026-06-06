@@ -19,13 +19,23 @@
     <div class="card-body">
         <form method="get" action="/logs/search" class="row g-2 align-items-end">
             <input type="hidden" name="log_id" value="{{.LogFile.ID}}">
-            <div class="col-md-8">
+            <div class="col-md-6">
                 <label class="form-label small fw-semibold">Search Pattern</label>
                 <input type="text" name="pattern" class="form-control font-monospace"
-                    value="{{.Pattern}}" placeholder="Enter grep pattern..." maxlength="200" required autofocus>
+                    value="{{.Pattern}}" placeholder="Enter search pattern..." maxlength="200" required autofocus>
                 <div class="form-text">
-                    Supports basic grep patterns. Searching in: <code>{{.LogFile.Filename}}</code>
+                    Substring match. Searching in: <code>{{.LogFile.Filename}}</code>
                 </div>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold">Context lines</label>
+                <input type="number" name="context" class="form-control" value="{{.ContextLines}}" min="0" placeholder="2">
+                <div class="form-text">Lines before/after</div>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold">Limit</label>
+                <input type="number" name="limit" class="form-control" value="{{.Limit}}" min="1" placeholder="50">
+                <div class="form-text">Max matches</div>
             </div>
             <div class="col-auto">
                 <button type="submit" class="btn btn-primary">
@@ -44,9 +54,10 @@
     <div class="card-header bg-white d-flex justify-content-between align-items-center">
         <span class="fw-semibold">
             {{if .Error}}
-            <i class="bi bi-exclamation-triangle text-warning me-1"></i>Command error
+            <i class="bi bi-exclamation-triangle text-warning me-1"></i>Search error
             {{else if .Results}}
             <i class="bi bi-check-circle text-success me-1"></i>{{len .Results}} matching line(s)
+            {{if .ContextLines}}<span class="text-muted small ms-2">({{.ContextLines}} line(s) of context)</span>{{end}}
             {{else}}
             <i class="bi bi-info-circle text-muted me-1"></i>No matches found
             {{end}}
@@ -55,12 +66,29 @@
     </div>
     <div class="card-body p-0">
         {{if .Results}}
-        <pre class="log-content mb-0 rounded-0" style="max-height:500px;">{{range .Results}}{{.}}
-{{end}}</pre>
+        <div class="log-content font-monospace small" style="overflow-x:auto;">
+            {{range .Results}}
+            <div class="search-match-block border-bottom py-1">
+                {{if .Before}}
+                {{range .Before}}
+                {{if .}}<div class="px-3 text-muted" style="background:#f8f9fa;">{{.}}</div>{{end}}
+                {{end}}
+                {{end}}
+                <div class="px-3 py-1 fw-semibold" style="background:#fff3cd;">
+                    <span class="text-secondary me-2" style="user-select:none;">{{.LineNum}}</span>{{.Line}}
+                </div>
+                {{if .After}}
+                {{range .After}}
+                {{if .}}<div class="px-3 text-muted" style="background:#f8f9fa;">{{.}}</div>{{end}}
+                {{end}}
+                {{end}}
+            </div>
+            {{end}}
+        </div>
         {{else if .Error}}
         <div class="alert alert-warning m-3 small">
             <i class="bi bi-exclamation-triangle me-1"></i>
-            The search command returned an error. The pattern may have caused an issue.
+            An error occurred while searching the log file.
         </div>
         {{else}}
         <div class="text-center py-4 text-muted">

@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -330,7 +329,7 @@ func (h *Handler) ViewLog(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// SearchLog searches log file using grep
+// SearchLog searches a log file for a pattern and returns matching lines with context.
 func (h *Handler) SearchLog(w http.ResponseWriter, r *http.Request) {
 	user := h.currentUser(r)
 	if user == nil {
@@ -341,7 +340,21 @@ func (h *Handler) SearchLog(w http.ResponseWriter, r *http.Request) {
 	logID, _ := strconv.Atoi(r.FormValue("log_id"))
 	pattern := r.FormValue("pattern")
 
-	// Validate inputs
+	// Parse context and limit from query string.
+	contextLines, _ := strconv.Atoi(r.URL.Query().Get("context"))
+	if contextLines < 0 {
+		contextLines = 0
+	}
+
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit < 0 {
+		limit = 10
+	}
+	if limit == 0 {
+		limit = 50
+	}
+
+	// Validate pattern
 	if pattern == "" || len(pattern) > 200 {
 		http.Error(w, "Pattern must be 1-200 characters", 400)
 		return
@@ -357,26 +370,22 @@ func (h *Handler) SearchLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cmd := fmt.Sprintf("grep -n '%s' %s", pattern, logFile.StoredPath)
-	out, err := exec.Command("sh", "-c", cmd).Output()
+	results, searchErr := searchLogFile(logFile.StoredPath, pattern, contextLines, limit)
 
-	// Store search in history
+	// Record search in history.
 	h.app.db.Exec(
 		"INSERT INTO search_history (user_id, log_id, pattern, result_count) VALUES (?, ?, ?, ?)",
-		user.ID, logID, pattern, strings.Count(string(out), "\n"),
+		user.ID, logID, pattern, len(results),
 	)
 
-	results := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(results) == 1 && results[0] == "" {
-		results = nil
-	}
-
 	h.render(w, "search_results.html", map[string]interface{}{
-		"User":    user,
-		"LogFile": logFile,
-		"Pattern": pattern,
-		"Results": results,
-		"Error":   err != nil,
+		"User":         user,
+		"LogFile":      logFile,
+		"Pattern":      pattern,
+		"Results":      results,
+		"ContextLines": contextLines,
+		"Limit":        limit,
+		"Error":        searchErr != nil,
 	})
 }
 

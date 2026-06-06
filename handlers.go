@@ -2,6 +2,8 @@ package main
 
 import (
 	"bufio"
+	"compress/bzip2"
+	"compress/gzip"
 	"fmt"
 	"html/template"
 	"io"
@@ -41,6 +43,30 @@ func (h *Handler) currentUser(r *http.Request) *User {
 		return nil
 	}
 	return user
+}
+
+// isCompressed returns true if the filename has a recognized compression extension.
+func isCompressed(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.HasSuffix(lower, ".gz") || strings.HasSuffix(lower, ".bz2")
+}
+
+// decompressReader wraps r with the appropriate decompressor based on the
+// filename extension. Callers must close the returned closer when done.
+func decompressReader(name string, r io.Reader) (io.ReadCloser, error) {
+	lower := strings.ToLower(name)
+	switch {
+	case strings.HasSuffix(lower, ".gz"):
+		gr, err := gzip.NewReader(r)
+		if err != nil {
+			return nil, err
+		}
+		return gr, nil
+	case strings.HasSuffix(lower, ".bz2"):
+		return io.NopCloser(bzip2.NewReader(r)), nil
+	default:
+		return io.NopCloser(r), nil
+	}
 }
 
 // Index redirects to dashboard or login
@@ -202,7 +228,7 @@ func (h *Handler) Logs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// UploadLog handles log file uploads
+// UploadLog handles log file uploads, including .gz and .bz2 compressed files.
 func (h *Handler) UploadLog(w http.ResponseWriter, r *http.Request) {
 	user := h.currentUser(r)
 	if user == nil {
@@ -223,14 +249,14 @@ func (h *Handler) UploadLog(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	// Sanitize filename
-	origName := filepath.Base(header.Filename)
-	if origName == "" || origName == "." {
-		origName = "upload.log"
+	// Use the raw multipart filename for the display name; strip path
+	// components before writing to disk.
+	safeName := filepath.Base(header.Filename)
+	if safeName == "" || safeName == "." {
+		safeName = "upload.log"
 	}
 
-	// Store with timestamp prefix to avoid collisions
-	storedName := fmt.Sprintf("%d_%s", time.Now().UnixNano(), origName)
+	storedName := fmt.Sprintf("%d_%s", time.Now().UnixNano(), safeName)
 	storedPath := filepath.Join(h.app.uploadDir, storedName)
 
 	dst, err := os.Create(storedPath)
@@ -247,9 +273,17 @@ func (h *Handler) UploadLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	compressed := isCompressed(header.Filename)
+
+	// The display name shown to the user comes from the multipart header.
+	displayName := header.Filename
+	if !compressed {
+		displayName = safeName
+	}
+
 	_, err = h.app.db.Exec(
-		"INSERT INTO log_files (user_id, filename, stored_path, size) VALUES (?, ?, ?, ?)",
-		user.ID, origName, storedPath, size,
+		"INSERT INTO log_files (user_id, filename, stored_path, size, compressed, orig_filename) VALUES (?, ?, ?, ?, ?, ?)",
+		user.ID, displayName, storedPath, size, boolToInt(compressed), header.Filename,
 	)
 	if err != nil {
 		os.Remove(storedPath)
@@ -260,7 +294,7 @@ func (h *Handler) UploadLog(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/logs", 302)
 }
 
-// ViewLog displays paginated log file contents
+// ViewLog displays paginated log file contents, decompressing on the fly if needed.
 func (h *Handler) ViewLog(w http.ResponseWriter, r *http.Request) {
 	user := h.currentUser(r)
 	if user == nil {
@@ -276,14 +310,16 @@ func (h *Handler) ViewLog(w http.ResponseWriter, r *http.Request) {
 	const linesPerPage = 100
 
 	var logFile LogFile
+	var compressed int
 	err := h.app.db.QueryRow(
-		"SELECT id, user_id, filename, stored_path, size, uploaded_at FROM log_files WHERE id = ? AND user_id = ?",
+		"SELECT id, user_id, filename, stored_path, size, uploaded_at, compressed, orig_filename FROM log_files WHERE id = ? AND user_id = ?",
 		logID, user.ID,
-	).Scan(&logFile.ID, &logFile.UserID, &logFile.Filename, &logFile.StoredPath, &logFile.Size, &logFile.UploadedAt)
+	).Scan(&logFile.ID, &logFile.UserID, &logFile.Filename, &logFile.StoredPath, &logFile.Size, &logFile.UploadedAt, &compressed, &logFile.OrigFilename)
 	if err != nil {
 		http.Error(w, "Log file not found", 404)
 		return
 	}
+	logFile.Compressed = compressed != 0
 
 	f, err := os.Open(logFile.StoredPath)
 	if err != nil {
@@ -292,8 +328,19 @@ func (h *Handler) ViewLog(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 
+	var reader io.Reader = f
+	if logFile.Compressed {
+		dr, err := decompressReader(logFile.OrigFilename, f)
+		if err != nil {
+			http.Error(w, "Could not decompress file", 500)
+			return
+		}
+		defer dr.Close()
+		reader = dr
+	}
+
 	var allLines []string
-	scanner := bufio.NewScanner(f)
+	scanner := bufio.NewScanner(reader)
 	for scanner.Scan() {
 		allLines = append(allLines, scanner.Text())
 	}
@@ -330,7 +377,7 @@ func (h *Handler) ViewLog(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// SearchLog searches log file using grep
+// SearchLog searches log file contents using grep, decompressing first if needed.
 func (h *Handler) SearchLog(w http.ResponseWriter, r *http.Request) {
 	user := h.currentUser(r)
 	if user == nil {
@@ -348,17 +395,32 @@ func (h *Handler) SearchLog(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var logFile LogFile
+	var compressed int
 	err := h.app.db.QueryRow(
-		"SELECT id, user_id, filename, stored_path, size, uploaded_at FROM log_files WHERE id = ? AND user_id = ?",
+		"SELECT id, user_id, filename, stored_path, size, uploaded_at, compressed, orig_filename FROM log_files WHERE id = ? AND user_id = ?",
 		logID, user.ID,
-	).Scan(&logFile.ID, &logFile.UserID, &logFile.Filename, &logFile.StoredPath, &logFile.Size, &logFile.UploadedAt)
+	).Scan(&logFile.ID, &logFile.UserID, &logFile.Filename, &logFile.StoredPath, &logFile.Size, &logFile.UploadedAt, &compressed, &logFile.OrigFilename)
 	if err != nil {
 		http.Error(w, "Log file not found", 404)
 		return
 	}
+	logFile.Compressed = compressed != 0
 
-	cmd := fmt.Sprintf("grep -n '%s' %s", pattern, logFile.StoredPath)
-	out, err := exec.Command("sh", "-c", cmd).Output()
+	var out []byte
+	if logFile.Compressed {
+		// Decompress to a temp file then grep
+		tmp, err := decompressToTemp(logFile.StoredPath, logFile.OrigFilename)
+		if err != nil {
+			http.Error(w, "Could not decompress file", 500)
+			return
+		}
+		defer os.Remove(tmp)
+		cmd := fmt.Sprintf("grep -n '%s' %s", pattern, tmp)
+		out, _ = exec.Command("sh", "-c", cmd).Output()
+	} else {
+		cmd := fmt.Sprintf("grep -n '%s' %s", pattern, logFile.StoredPath)
+		out, _ = exec.Command("sh", "-c", cmd).Output()
+	}
 
 	// Store search in history
 	h.app.db.Exec(
@@ -380,7 +442,7 @@ func (h *Handler) SearchLog(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DownloadLog streams a log file to the client
+// DownloadLog streams the decompressed log to the client.
 func (h *Handler) DownloadLog(w http.ResponseWriter, r *http.Request) {
 	user := h.currentUser(r)
 	if user == nil {
@@ -391,14 +453,16 @@ func (h *Handler) DownloadLog(w http.ResponseWriter, r *http.Request) {
 	logID, _ := strconv.Atoi(r.FormValue("id"))
 
 	var logFile LogFile
+	var compressed int
 	err := h.app.db.QueryRow(
-		"SELECT id, user_id, filename, stored_path, size, uploaded_at FROM log_files WHERE id = ? AND user_id = ?",
+		"SELECT id, user_id, filename, stored_path, size, uploaded_at, compressed, orig_filename FROM log_files WHERE id = ? AND user_id = ?",
 		logID, user.ID,
-	).Scan(&logFile.ID, &logFile.UserID, &logFile.Filename, &logFile.StoredPath, &logFile.Size, &logFile.UploadedAt)
+	).Scan(&logFile.ID, &logFile.UserID, &logFile.Filename, &logFile.StoredPath, &logFile.Size, &logFile.UploadedAt, &compressed, &logFile.OrigFilename)
 	if err != nil {
 		http.Error(w, "Log file not found", 404)
 		return
 	}
+	logFile.Compressed = compressed != 0
 
 	f, err := os.Open(logFile.StoredPath)
 	if err != nil {
@@ -411,6 +475,34 @@ func (h *Handler) DownloadLog(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain")
 	w.Header().Set("Content-Length", strconv.FormatInt(logFile.Size, 10))
 	io.Copy(w, f)
+}
+
+// RawLog serves the original (possibly compressed) file as-is.
+func (h *Handler) RawLog(w http.ResponseWriter, r *http.Request) {
+	user := h.currentUser(r)
+	if user == nil {
+		http.Redirect(w, r, "/login", 302)
+		return
+	}
+
+	logID, _ := strconv.Atoi(r.FormValue("id"))
+
+	var logFile LogFile
+	var compressed int
+	err := h.app.db.QueryRow(
+		"SELECT id, user_id, filename, stored_path, size, uploaded_at, compressed, orig_filename FROM log_files WHERE id = ? AND user_id = ?",
+		logID, user.ID,
+	).Scan(&logFile.ID, &logFile.UserID, &logFile.Filename, &logFile.StoredPath, &logFile.Size, &logFile.UploadedAt, &compressed, &logFile.OrigFilename)
+	if err != nil {
+		http.Error(w, "Log file not found", 404)
+		return
+	}
+	logFile.Compressed = compressed != 0
+
+	// Serve the stored file under the original upload name so the browser
+	// prompts a download with the right extension.
+	fp := filepath.Join(h.app.uploadDir, logFile.OrigFilename)
+	http.ServeFile(w, r, fp)
 }
 
 // DeleteLog removes a log file
@@ -429,10 +521,11 @@ func (h *Handler) DeleteLog(w http.ResponseWriter, r *http.Request) {
 	logID, _ := strconv.Atoi(r.FormValue("id"))
 
 	var logFile LogFile
+	var compressed int
 	err := h.app.db.QueryRow(
-		"SELECT id, user_id, filename, stored_path, size, uploaded_at FROM log_files WHERE id = ? AND user_id = ?",
+		"SELECT id, user_id, filename, stored_path, size, uploaded_at, compressed, orig_filename FROM log_files WHERE id = ? AND user_id = ?",
 		logID, user.ID,
-	).Scan(&logFile.ID, &logFile.UserID, &logFile.Filename, &logFile.StoredPath, &logFile.Size, &logFile.UploadedAt)
+	).Scan(&logFile.ID, &logFile.UserID, &logFile.Filename, &logFile.StoredPath, &logFile.Size, &logFile.UploadedAt, &compressed, &logFile.OrigFilename)
 	if err != nil {
 		http.Error(w, "Log file not found", 404)
 		return
@@ -516,6 +609,41 @@ func (h *Handler) Admin(w http.ResponseWriter, r *http.Request) {
 		"TotalFiles": len(adminFiles),
 		"TotalDisk":  totalDisk,
 	})
+}
+
+// decompressToTemp decompresses a stored compressed file into a temp file and
+// returns its path. The caller is responsible for deleting the temp file.
+func decompressToTemp(storedPath, origName string) (string, error) {
+	src, err := os.Open(storedPath)
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+
+	dr, err := decompressReader(origName, src)
+	if err != nil {
+		return "", err
+	}
+	defer dr.Close()
+
+	tmp, err := os.CreateTemp("", "logseek-*.log")
+	if err != nil {
+		return "", err
+	}
+	defer tmp.Close()
+
+	if _, err := io.Copy(tmp, dr); err != nil {
+		os.Remove(tmp.Name())
+		return "", err
+	}
+	return tmp.Name(), nil
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // formatSize is used as a template helper (also defined here for use in template funcmap)

@@ -21,13 +21,15 @@ type Session struct {
 }
 
 type LogFile struct {
-	ID         int
-	UserID     int
-	Filename   string
-	StoredPath string
-	Size       int64
-	UploadedAt time.Time
-	LineCount  int
+	ID           int
+	UserID       int
+	Filename     string
+	StoredPath   string
+	Size         int64
+	UploadedAt   time.Time
+	LineCount    int
+	Compressed   bool
+	OrigFilename string
 }
 
 type SearchHistory struct {
@@ -85,7 +87,9 @@ CREATE TABLE IF NOT EXISTS log_files (
 	filename TEXT NOT NULL,
 	stored_path TEXT NOT NULL,
 	size INTEGER,
-	uploaded_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	uploaded_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	compressed INTEGER DEFAULT 0,
+	orig_filename TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS search_history (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -137,7 +141,7 @@ func getSessionUser(db *sql.DB, token string) (*User, error) {
 
 func getLogFiles(db *sql.DB, userID int) ([]LogFile, error) {
 	rows, err := db.Query(
-		"SELECT id, user_id, filename, stored_path, size, uploaded_at FROM log_files WHERE user_id = ? ORDER BY uploaded_at DESC",
+		"SELECT id, user_id, filename, stored_path, size, uploaded_at, compressed, orig_filename FROM log_files WHERE user_id = ? ORDER BY uploaded_at DESC",
 		userID,
 	)
 	if err != nil {
@@ -148,9 +152,11 @@ func getLogFiles(db *sql.DB, userID int) ([]LogFile, error) {
 	var files []LogFile
 	for rows.Next() {
 		var f LogFile
-		if err := rows.Scan(&f.ID, &f.UserID, &f.Filename, &f.StoredPath, &f.Size, &f.UploadedAt); err != nil {
+		var compressed int
+		if err := rows.Scan(&f.ID, &f.UserID, &f.Filename, &f.StoredPath, &f.Size, &f.UploadedAt, &compressed, &f.OrigFilename); err != nil {
 			return nil, err
 		}
+		f.Compressed = compressed != 0
 		files = append(files, f)
 	}
 	return files, rows.Err()

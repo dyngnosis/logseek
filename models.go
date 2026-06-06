@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"database/sql"
+	"os"
+	"strings"
 	"time"
 )
 
@@ -154,6 +157,78 @@ func getLogFiles(db *sql.DB, userID int) ([]LogFile, error) {
 		files = append(files, f)
 	}
 	return files, rows.Err()
+}
+
+// SearchResult holds a matching line plus surrounding context.
+type SearchResult struct {
+	LineNum int
+	Line    string
+	Before  []string
+	After   []string
+}
+
+// searchLogFile scans the file at path for lines matching pattern, returning
+// up to limit results each with contextLines lines of context before and after.
+func searchLogFile(path, pattern string, contextLines, limit int) ([]SearchResult, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	// Read the whole file into a line buffer so we can extract context windows.
+	// Pre-allocate a reasonable initial capacity; the slice will grow as needed.
+	lines := make([]string, 0, 4096)
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		lines = append(lines, scanner.Text())
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+
+	// Collect indices of matching lines.
+	matchIndices := make([]int, 0)
+	for i, l := range lines {
+		if strings.Contains(l, pattern) {
+			matchIndices = append(matchIndices, i)
+		}
+	}
+
+	// Cap to the requested limit.
+	if limit > 0 && len(matchIndices) > limit {
+		matchIndices = matchIndices[:limit]
+	}
+
+	// Build result slice.  We pre-allocate the context slices to exactly
+	// contextLines entries so callers get consistent slice lengths.
+	results := make([]SearchResult, 0, len(matchIndices))
+	for _, idx := range matchIndices {
+		before := make([]string, contextLines)
+		for j := 0; j < contextLines; j++ {
+			lineIdx := idx - contextLines + j
+			if lineIdx >= 0 {
+				before[j] = lines[lineIdx]
+			}
+		}
+
+		after := make([]string, contextLines)
+		for j := 0; j < contextLines; j++ {
+			lineIdx := idx + 1 + j
+			if lineIdx < len(lines) {
+				after[j] = lines[lineIdx]
+			}
+		}
+
+		results = append(results, SearchResult{
+			LineNum: idx + 1,
+			Line:    lines[idx],
+			Before:  before,
+			After:   after,
+		})
+	}
+
+	return results, nil
 }
 
 func getSearchHistory(db *sql.DB, userID int) ([]SearchHistory, error) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"io"
@@ -18,10 +19,11 @@ import (
 
 type Handler struct {
 	app *App
+	cfg *Config
 }
 
-func NewHandler(app *App) *Handler {
-	return &Handler{app: app}
+func NewHandler(app *App, cfg *Config) *Handler {
+	return &Handler{app: app, cfg: cfg}
 }
 
 func (h *Handler) render(w http.ResponseWriter, tmplName string, data map[string]interface{}) {
@@ -516,6 +518,107 @@ func (h *Handler) Admin(w http.ResponseWriter, r *http.Request) {
 		"TotalFiles": len(adminFiles),
 		"TotalDisk":  totalDisk,
 	})
+}
+
+// retentionRouter dispatches GET and POST requests to the appropriate handler.
+func (h *Handler) retentionRouter(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		h.GetRetentionPolicy(w, r)
+	case http.MethodPost:
+		h.SetRetentionPolicy(w, r)
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// GetRetentionPolicy returns the current retention policy and eligible-file count.
+func (h *Handler) GetRetentionPolicy(w http.ResponseWriter, r *http.Request) {
+	if h.cfg.AdminSecret != "" && r.Header.Get("X-Admin-Secret") != h.cfg.AdminSecret {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	policy, err := getRetentionPolicy(h.app.db)
+	if err != nil {
+		http.Error(w, "Database error", http.StatusInternalServerError)
+		return
+	}
+
+	var eligible int
+	h.app.db.QueryRow(
+		`SELECT COUNT(*) FROM log_files WHERE uploaded_at < datetime('now', ? || ' days')`,
+		-policy.RetainDays,
+	).Scan(&eligible)
+
+	stats := RetentionStats{Policy: *policy, EligibleNow: eligible}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(stats)
+}
+
+// SetRetentionPolicy updates the global retention policy.
+func (h *Handler) SetRetentionPolicy(w http.ResponseWriter, r *http.Request) {
+	if h.cfg.AdminSecret != "" && r.Header.Get("X-Admin-Secret") != h.cfg.AdminSecret {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		RetainDays int  `json:"retain_days"`
+		Enabled    bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	if req.RetainDays < 1 {
+		http.Error(w, "retain_days must be >= 1", http.StatusBadRequest)
+		return
+	}
+
+	if err := setRetentionPolicy(h.app.db, req.RetainDays, req.Enabled); err != nil {
+		http.Error(w, "Database error", http.StatusInternalServerError)
+		return
+	}
+
+	policy, _ := getRetentionPolicy(h.app.db)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(policy)
+}
+
+// RunRetentionSweep manually triggers the retention sweep.
+func (h *Handler) RunRetentionSweep(w http.ResponseWriter, r *http.Request) {
+	if h.cfg.AdminSecret != "" && r.Header.Get("X-Admin-Secret") != h.cfg.AdminSecret {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	policy, err := getRetentionPolicy(h.app.db)
+	if err != nil {
+		http.Error(w, "Database error", http.StatusInternalServerError)
+		return
+	}
+	if !policy.Enabled {
+		http.Error(w, "Retention policy is disabled", http.StatusConflict)
+		return
+	}
+
+	deleted, err := runRetentionSweep(h.app.db, h.app.uploadDir, policy.RetainDays)
+	if err != nil {
+		http.Error(w, "Sweep error: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]int{"deleted": deleted})
 }
 
 // formatSize is used as a template helper (also defined here for use in template funcmap)
